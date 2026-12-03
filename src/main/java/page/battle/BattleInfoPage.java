@@ -137,6 +137,13 @@ public class BattleInfoPage extends KeyHandler implements OuterBox {
 		rply.setText(0, "rply");
 		current = this;
 	}
+	/**
+	 * @return true if this battle ended with the enemy base destroyed while the player base
+	 *         still stands (usually, winning the stage), used by story mode
+	 */
+	public boolean isVictory() {
+		return basis.sb.ebase.health <= 0 && basis.sb.ubase.health > 0;
+	}
 
 	@Override
 	public void callBack(Object o) {

@@ -27,6 +27,8 @@ import page.anim.AnimGroupTree;
 import page.info.StageViewPage;
 import page.info.edit.EnemyEditPage;
 import page.info.edit.StageEditPage;
+import page.story.StoryEditPage;
+import page.story.StoryPlayPage;
 import page.support.AnimLCR;
 import page.support.AnimTreeRenderer;
 import page.support.RLFIM;
@@ -95,6 +97,8 @@ public class PackEditPage extends Page {
 	private final JBTN ccmb = new JBTN(MainLocale.PAGE, "combo");
 	private final JBTN recd = new JBTN(MainLocale.PAGE, "replay");
 	private final JBTN csol = new JBTN(MainLocale.PAGE, "csoul");
+	private final JBTN stEdit = new JBTN("Story Mode Editor");
+	private final JBTN stPlay = new JBTN("Story Mode");
 	private final JTG cmbo = new JTG(MainLocale.PAGE, "usecombo");
 	private final JBTN vali = new JBTN(MainLocale.PAGE, "validate");
 	private final JTF jtfp = new JTF();
@@ -210,6 +214,8 @@ public class PackEditPage extends Page {
 		set(jspt, x, y, w, 150, 350, 600);
 
 		set(recd, x, y, w, 950, 300, 50);
+		set(stEdit, x, y, w, 1050, 300, 50);
+		set(stPlay, x, y, w, 1150, 300, 50);
 
 		SwingUtilities.invokeLater(() -> jtd.setUI(new TreeNodeExpander(jtd)));
 	}
@@ -219,6 +225,10 @@ public class PackEditPage extends Page {
 		back.setLnr(x -> changePanel(getFront()));
 
 		recd.setLnr(x -> changePanel(new RecdPackPage(this, pac)));
+
+		stEdit.setLnr(x -> changePanel(new StoryEditPage(getThis(), pac)));
+
+		stPlay.setLnr(x -> changePanel(new StoryPlayPage(getThis(), pac)));
 
 		csol.setLnr(x -> changePanel(new SoulEditPage(this, pac)));
 
@@ -699,6 +709,8 @@ public class PackEditPage extends Page {
 		add(vmsc);
 		add(unpk);
 		add(recd);
+		add(stEdit);
+		add(stPlay);
 		add(csol);
 		add(cmbo);
 		add(vali);
@@ -791,6 +803,8 @@ public class PackEditPage extends Page {
 		vene.setEnabled(pac != null);
 		vmsc.setEnabled(pac != null);
 		recd.setEnabled(pac != null);
+		stEdit.setEnabled(b);
+		stPlay.setEnabled(pac != null);
 		ener.setEnabled(pac != null);
 		boolean canUnpack = pac != null && !pac.editable;
 		boolean canExport = pac != null && pac.editable;

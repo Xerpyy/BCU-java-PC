@@ -1,0 +1,214 @@
+package page.story;
+
+import common.CommonStatic;
+import common.battle.BasisSet;
+import common.pack.Context.ErrType;
+import common.pack.PackData.UserPack;
+import common.pack.story.Story;
+import common.pack.story.StoryChapter;
+import common.pack.story.StoryProgress;
+import common.pack.story.StorySave;
+import common.pack.story.StorySaveIO;
+import common.pack.story.StoryStage;
+import common.util.stage.Limit;
+import common.util.stage.Stage;
+import main.Opts;
+import page.JBTN;
+import page.Page;
+import page.basis.BasisPage;
+
+import javax.swing.*;
+
+/**
+ * Chapter and Stage selection.
+ * Progress is kept in user/savedata/story.
+ */
+public class StoryMapPage extends Page {
+
+	private static final long serialVersionUID = 1L;
+	private final JBTN back = new JBTN(0, "back");
+	private final UserPack pac;
+	private final StorySave save;
+	private final StoryProgress progress;
+	private final StoryPlayView view;
+	private boolean started = false;
+	private StoryBattlePage battle;
+	private StoryChapter fightChapter;
+	private StoryStage fightStage;
+
+	public StoryMapPage(Page p, UserPack pack, Story story) {
+		super(p);
+		pac = pack;
+		save = StorySaveIO.load(pack.getSID(), story.id);
+		progress = new StoryProgress(story, save);
+		progress.unlockAll = StorySettings.UNLOCK_ALL;
+		view = new StoryPlayView(pac, story, progress, new StoryPlayView.Host() {
+			@Override
+			public void attack(StoryChapter c, StoryStage s) {
+				startBattle(c, s);
+			}
+
+			@Override
+			public void lineup() {
+				changePanel(new BasisPage(getThis()));
+			}
+
+			@Override
+			public void stageData(StoryChapter c, StoryStage s) {
+				showStageData(c, s);
+			}
+
+			@Override
+			public boolean isPowerupOn(boolean rich) {
+				return rich ? save.richCat : save.sniperCat;
+			}
+
+			@Override
+			public boolean isPowerupAllowed(StoryChapter c, StoryStage s, boolean rich) {
+				return powerupAllowed(c, s, rich);
+			}
+
+			@Override
+			public int starCount(StoryChapter c, StoryStage s) {
+				return StoryMapPage.this.starCount(s);
+			}
+
+			@Override
+			public int getStar(StoryChapter c, StoryStage s) {
+				return starOf(c, s);
+			}
+
+			@Override
+			public void setStar(StoryChapter c, StoryStage s, int star) {
+				save.setStar(c.id, s.id, Math.max(0, Math.min(star, StoryMapPage.this.starCount(s) - 1)));
+				saveProgress();
+			}
+
+			@Override
+			public void togglePowerup(boolean rich) {
+				if (rich)
+					save.richCat = !save.richCat;
+				else
+					save.sniperCat = !save.sniperCat;
+				saveProgress();
+			}
+
+			@Override
+			public void selected(StoryChapter c, StoryStage s) {
+				selectionChanged(c, s);
+			}
+		});
+		add(back);
+		add(view);
+		// fix the back button and background from fighting
+		setComponentZOrder(back, 0);
+		back.setLnr(x -> changePanel(getFront()));
+		view.start(save.lastChapter, save.lastStage);
+		started = true;
+	}
+
+	private void saveProgress() {
+		CommonStatic.ctx.noticeErr(() -> StorySaveIO.write(save), ErrType.WARN, "failed to save story progress");
+	}
+
+	private void selectionChanged(StoryChapter c, StoryStage s) {
+		String ch = c == null ? "" : c.id;
+		String st = s == null ? "" : s.id;
+		if (ch.equals(save.lastChapter) && st.equals(save.lastStage))
+			return;
+		save.lastChapter = ch;
+		save.lastStage = st;
+		if (started)
+			saveProgress();
+	}
+
+	private void showStageData(StoryChapter c, StoryStage s) {
+		Stage st = StoryUtil.resolveStage(pac, s.stage);
+		if (st == null) {
+			Opts.pop("This stage no longer exists in the pack.", "Story Mode");
+			return;
+		}
+		changePanel(new StoryStageDataPage(getThis(), st, starOf(c, s)));
+	}
+
+	//@return star difficulties the stage has, at least 1
+	private int starCount(StoryStage s) {
+		Stage st = StoryUtil.resolveStage(pac, s.stage);
+		return st == null ? 1 : Math.max(1, st.getCont().stars.length);
+	}
+
+	//@return the chosen star difficulty of the stage, counted from 0.
+	private int starOf(StoryChapter c, StoryStage s) {
+		return Math.min(save.getStar(c.id, s.id), starCount(s) - 1);
+	}
+
+	//@return whether the stage allows sniper and rich cat
+	private boolean powerupAllowed(StoryChapter c, StoryStage s, boolean rich) {
+		Stage st = StoryUtil.resolveStage(pac, s.stage);
+		if (st == null)
+			return true;
+		Limit lim = st.getLim(starOf(c, s));
+		return (rich ? lim.rich : lim.sniper) == 0;
+	}
+
+	private void startBattle(StoryChapter c, StoryStage s) {
+		Stage st = StoryUtil.resolveStage(pac, s.stage);
+		if (st == null) {
+			Opts.pop("This stage no longer exists in the pack.", "Story Mode");
+			return;
+		}
+		fightChapter = c;
+		fightStage = s;
+		// the switches of the save data decide, as far as the stage allows them
+		int flags = 0;
+		if (save.richCat && powerupAllowed(c, s, true))
+			flags |= 1;
+		if (save.sniperCat && powerupAllowed(c, s, false))
+			flags |= 2;
+		battle = new StoryBattlePage(getThis(), st, BasisSet.current().sele, starOf(c, s), flags);
+		changePanel(battle);
+	}
+
+	//called when this page is shown again, including when coming back from a battle
+	@Override
+	protected void renew() {
+		// the lineup may have been edited
+		view.refreshUnit();
+		if (battle == null)
+			return;
+		StoryBattlePage b = battle;
+		battle = null;
+		if (b.isVictory() && fightChapter != null && fightStage != null && progress.markCleared(fightChapter, fightStage)) {
+			saveProgress();
+			view.stageCleared(fightChapter, fightStage);
+		}
+		view.repaint();
+	}
+
+	@Override
+	public synchronized void onTimer(int t) {
+		super.onTimer(t);
+		view.tick();
+	}
+	/**
+	 * the map covers the whole page, including the back button. With optimized drawing on,
+	 * Swing assumes that components do not overlap and repaints the map alone, which wipes
+	 * out the back button every time the map changes.
+	 */
+	@Override
+	public boolean isOptimizedDrawingEnabled() {
+		return false;
+	}
+
+	@Override
+	protected JButton getBackButton() {
+		return back;
+	}
+
+	@Override
+	protected void resized(int x, int y) {
+		setBounds(0, 0, x, y);
+		set(back, x, y, 0, 0, 200, 50);
+		view.setBounds(0, 0, x, y);
+	}
+}
