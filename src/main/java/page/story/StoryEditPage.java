@@ -39,6 +39,7 @@ public class StoryEditPage extends Page {
 	private static final String NONE = "(none)";
 
 	private final JBTN back = new JBTN(0, "back");
+	private final JBTN medal = new JBTN("Medal editor");
 
 	private final JL lbs = new JL("Stories");
 	private final JList<Story> jls = new JList<>();
@@ -101,6 +102,7 @@ public class StoryEditPage extends Page {
 	protected void resized(int x, int y) {
 		setBounds(0, 0, x, y);
 		set(back, x, y, 0, 0, 200, 50);
+		set(medal, x, y, 250, 0, 250, 50);
 		int w = 50;
 		set(lbs, x, y, w, 100, 300, 50);
 		set(jsps, x, y, w, 150, 300, 200);
@@ -378,6 +380,7 @@ public class StoryEditPage extends Page {
 
 	private void ini() {
 		add(back);
+		add(medal);
 		add(lbs);
 		add(jsps);
 		add(adds);
@@ -442,6 +445,7 @@ public class StoryEditPage extends Page {
 
 	private void addListeners() {
 		back.setLnr(x -> changePanel(getFront()));
+		medal.setLnr(x -> changePanel(new StoryMedalEditPage(getThis(), pac, sp, canSave, this::save)));
 
 		// stories
 		jls.addListSelectionListener(e -> {

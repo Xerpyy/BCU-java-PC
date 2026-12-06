@@ -84,6 +84,11 @@ final class StoryAssets {
 		return small(StorySettings.UI_FOLDER + fileName);
 	}
 
+	//@return a medal, complete or info image from tempStoryAssets/medals, null if missing. name without .png
+	static BufferedImage medal(String name) {
+		return small(StorySettings.MEDAL_FOLDER + name + ".png");
+	}
+
 	//@return file names of all background images
 	static String[] backgrounds() {
 		File[] fs = file(StorySettings.BACKGROUND_FOLDER).listFiles((d, n) -> {

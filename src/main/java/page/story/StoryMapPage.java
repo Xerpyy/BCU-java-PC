@@ -5,6 +5,9 @@ import common.battle.BasisSet;
 import common.pack.Context.ErrType;
 import common.pack.PackData.UserPack;
 import common.pack.story.Story;
+import common.pack.story.StoryMedalIO;
+import common.pack.story.StoryMedalSlot;
+import common.pack.story.StoryMedalSave;
 import common.pack.story.StoryChapter;
 import common.pack.story.StoryProgress;
 import common.pack.story.StorySave;
@@ -18,6 +21,7 @@ import page.Page;
 import page.basis.BasisPage;
 
 import javax.swing.*;
+import java.util.List;
 
 /**
  * Chapter and Stage selection.
@@ -30,6 +34,7 @@ public class StoryMapPage extends Page {
 	private final UserPack pac;
 	private final StorySave save;
 	private final StoryProgress progress;
+	private final StoryMedalSave medals;
 	private final StoryPlayView view;
 	private boolean started = false;
 	private StoryBattlePage battle;
@@ -40,6 +45,7 @@ public class StoryMapPage extends Page {
 		super(p);
 		pac = pack;
 		save = StorySaveIO.load(pack.getSID(), story.id);
+		medals = StoryMedalIO.load(pack.getSID(), story.id);
 		progress = new StoryProgress(story, save);
 		progress.unlockAll = StorySettings.UNLOCK_ALL;
 		view = new StoryPlayView(pac, story, progress, new StoryPlayView.Host() {
@@ -97,6 +103,30 @@ public class StoryMapPage extends Page {
 			public void selected(StoryChapter c, StoryStage s) {
 				selectionChanged(c, s);
 			}
+
+			@Override
+			public List<StoryMedalSave.Item> medalItems(StoryChapter c, StoryStage s) {
+				return medals.display(c.id, s, StoryMapPage.this.starCount(s));
+			}
+
+			@Override
+			public int stageCompletion(StoryChapter c, StoryStage s) {
+				if (medals.isComplete2(c.id, s, StoryMapPage.this.starCount(s)))
+					return 2;
+				return medals.isComplete1(c.id, s) ? 1 : 0;
+			}
+
+			@Override
+			public int chapterCompletion(StoryChapter c) {
+				if (medals.isChapterComplete2(c, StoryMapPage.this::starCount))
+					return 2;
+				return medals.isChapterComplete1(c) ? 1 : 0;
+			}
+
+			@Override
+			public void showMedalInfo(StoryChapter c, StoryStage s) {
+				medalInfo(c, s);
+			}
 		});
 		add(back);
 		add(view);
@@ -105,6 +135,28 @@ public class StoryMapPage extends Page {
 		back.setLnr(x -> changePanel(getFront()));
 		view.start(save.lastChapter, save.lastStage);
 		started = true;
+	}
+
+	//conditions of the medals of a stage and what was earned so far
+	private void medalInfo(StoryChapter c, StoryStage s) {
+		StringBuilder sb = new StringBuilder("Medals of " + StoryUtil.stageName(pac, s) + ":\n\n");
+		List<StoryMedalSlot> slots = s.getMedals();
+		for (StoryMedalSlot m : slots) {
+			int star = medals.getMedal(c.id, s.id, m.type);
+			sb.append("- ").append(StoryMedalText.describe(m)).append(star < 0 ? "  (not earned yet)" : "  (earned on star " + (star + 1) + ")").append("\n");
+		}
+		if (slots.isEmpty())
+			sb.append("This stage has no medals.\n");
+		int time = medals.getTime(c.id, s.id);
+		sb.append("\nFastest clear: ").append(time < 0 ? "none yet" : time + " frames (" + String.format("%.2f", time / 30.0) + " seconds)").append("\n");
+		sb.append("\nA medal earned on a higher star difficulty also counts for the lower ones. ");
+		sb.append("The highest star difficulty of a stage gives the best version of a medal. ");
+		sb.append("Earning both medals on the same star difficulty gives the mastery medal.");
+		Opts.pop(sb.toString(), "Medals");
+	}
+
+	private void saveMedals() {
+		CommonStatic.ctx.noticeErr(() -> StoryMedalIO.write(medals), ErrType.WARN, "failed to save story medals");
 	}
 
 	private void saveProgress() {
@@ -178,9 +230,14 @@ public class StoryMapPage extends Page {
 			return;
 		StoryBattlePage b = battle;
 		battle = null;
-		if (b.isVictory() && fightChapter != null && fightStage != null && progress.markCleared(fightChapter, fightStage)) {
-			saveProgress();
-			view.stageCleared(fightChapter, fightStage);
+		if (b.isVictory() && fightChapter != null && fightStage != null) {
+			// medals count on every win, not only the first
+			if (medals.award(fightChapter.id, fightStage, b.star, b.stats))
+				saveMedals();
+			if (progress.markCleared(fightChapter, fightStage)) {
+				saveProgress();
+				view.stageCleared(fightChapter, fightStage);
+			}
 		}
 		view.repaint();
 	}

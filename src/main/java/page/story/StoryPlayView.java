@@ -4,6 +4,7 @@ import common.battle.BasisSet;
 import common.pack.PackData.UserPack;
 import common.pack.story.Story;
 import common.pack.story.StoryChapter;
+import common.pack.story.StoryMedalSave;
 import common.pack.story.StoryProgress;
 import common.pack.story.StoryStage;
 import common.system.P;
@@ -62,6 +63,14 @@ class StoryPlayView extends JPanel {
 		void togglePowerup(boolean rich);
 		//the selected chapter or stage changed, s is null if the chapter has no stages
 		void selected(StoryChapter c, StoryStage s);
+		//@return the medals to show next to the stage name, best first
+		List<StoryMedalSave.Item> medalItems(StoryChapter c, StoryStage s);
+		//@return 0 for a stage that is not complete, 1 for complete1, 2 for complete2
+		int stageCompletion(StoryChapter c, StoryStage s);
+		//@return 0 for a chapter that is not complete, 1 for complete1, 2 for complete2
+		int chapterCompletion(StoryChapter c);
+		//the info button was pressed, show what the medals of the stage need
+		void showMedalInfo(StoryChapter c, StoryStage s);
 	}
 
 	private final UserPack pac;
@@ -90,7 +99,7 @@ class StoryPlayView extends JPanel {
 	private long lastTick;
 	private Rectangle chapterRect = new Rectangle(), leftArrow = new Rectangle(), rightArrow = new Rectangle();
 	private Rectangle attackBtn = new Rectangle(), lineupBtn = new Rectangle(), stageDataBtn = new Rectangle();
-	private Rectangle infoRect = new Rectangle();
+	private Rectangle infoRect = new Rectangle(), medalInfoBtn = new Rectangle();
 	private Rectangle richBtn = new Rectangle(), sniperBtn = new Rectangle();
 	private Rectangle[] starRects = new Rectangle[0];
 	private Rectangle[] stageRects = new Rectangle[0];
@@ -472,6 +481,8 @@ class StoryPlayView extends JPanel {
 
 		int rowBottom = rowY + sd.height;
 		infoRect = new Rectangle(INFO_X, INFO_Y >= 0 ? INFO_Y : rowBottom + INFO_GAP_Y, INFO_WIDTH, INFO_NAME_HEIGHT);
+		Dimension imd = scaled(StoryAssets.medal(MEDAL_INFO_NAME), MEDAL_INFO_WIDTH, 1);
+		medalInfoBtn = new Rectangle(infoRect.x + MEDAL_INFO_X, infoRect.y + infoRect.height + MEDAL_INFO_GAP_Y, imd.width, imd.height);
 	}
 
 	static Rectangle place(Corner corner, int x, int y, Dimension d, int w, int h) {
@@ -497,7 +508,7 @@ class StoryPlayView extends JPanel {
 	// ---- input ----
 
 	private boolean isUi(int x, int y) {
-		if (chapterRect.contains(x, y) || leftArrow.contains(x, y) || rightArrow.contains(x, y) || attackBtn.contains(x, y) || lineupBtn.contains(x, y) || stageDataBtn.contains(x, y) || richBtn.contains(x, y) || sniperBtn.contains(x, y))
+		if (chapterRect.contains(x, y) || leftArrow.contains(x, y) || rightArrow.contains(x, y) || attackBtn.contains(x, y) || lineupBtn.contains(x, y) || stageDataBtn.contains(x, y) || richBtn.contains(x, y) || sniperBtn.contains(x, y) || medalInfoBtn.contains(x, y))
 			return true;
 		for (Rectangle r : starRects)
 			if (r.contains(x, y))
@@ -538,6 +549,12 @@ class StoryPlayView extends JPanel {
 			StoryChapter c = chapter();
 			if (c != null && stageIdx >= 0)
 				host.stageData(c, c.stages.get(stageIdx));
+			return;
+		}
+		if (medalInfoBtn.contains(x, y)) {
+			StoryChapter c = chapter();
+			if (c != null && stageIdx >= 0)
+				host.showMedalInfo(c, c.stages.get(stageIdx));
 			return;
 		}
 		if (richBtn.contains(x, y)) {
@@ -679,6 +696,43 @@ class StoryPlayView extends JPanel {
 		}
 	}
 
+	//draws a medal image @return the size drawn
+	private Dimension drawMedalImage(Graphics2D g, String name, int x, int y, int width) {
+		BufferedImage img = StoryAssets.medal(name);
+		Dimension d = scaled(img, width, 1);
+		if (img != null)
+			g.drawImage(img, x, y, d.width, d.height, null);
+		else {
+			// missing file, show its name
+			g.setColor(new Color(60, 40, 20));
+			g.fillOval(x, y, d.width, d.height);
+			g.setColor(Color.WHITE);
+			g.drawOval(x, y, d.width, d.height);
+			Font old = g.getFont();
+			g.setFont(old.deriveFont(10f));
+			g.drawString(name, x + 3, y + d.height / 2 + 4);
+			g.setFont(old);
+		}
+		return d;
+	}
+
+	//complete1 or complete2 icon on a box, nothing if the level is 0
+	private void drawComplete(Graphics2D g, int level, Rectangle box, int width, int dx, int dy) {
+		if (level > 0)
+			drawMedalImage(g, MEDAL_COMPLETE_NAME + level, box.x + dx, box.y + dy, width);
+	}
+
+	//the medals of the stage, right of the info panel
+	private void drawMedals(Graphics2D g, StoryChapter c, StoryStage s) {
+		List<StoryMedalSave.Item> items = host.medalItems(c, s);
+		int x = infoRect.x + infoRect.width + MEDAL_GAP_X;
+		for (StoryMedalSave.Item it : items) {
+			Dimension d = scaled(StoryAssets.medal(it.file()), MEDAL_WIDTH, 1);
+			drawMedalImage(g, it.file(), x, infoRect.y + (infoRect.height - d.height) / 2, MEDAL_WIDTH);
+			x += d.width + MEDAL_SPACING;
+		}
+	}
+
 	//a button, shown dimmed if it cannot be used. The label is only shown while its image is missing
 	private void drawButton(Graphics2D g, BufferedImage img, Rectangle r, String label, boolean dim) {
 		Composite old = g.getComposite();
@@ -753,6 +807,8 @@ class StoryPlayView extends JPanel {
 		drawBox(g, StoryAssets.ui(CHAPTER_BOX_FILE), chapterRect);
 		if (c != null)
 			drawFit(g, StoryUtil.chapterName(pac, c), chapterRect, CHAPTER_NAME_SIZE, Color.WHITE);
+		if (c != null)
+			drawComplete(g, host.chapterCompletion(c), chapterRect, COMPLETE_CHAPTER_WIDTH, COMPLETE_CHAPTER_X, COMPLETE_CHAPTER_Y);
 		drawArrow(g, leftArrow, true, leftActive());
 		drawArrow(g, rightArrow, false, rightActive());
 
@@ -773,6 +829,8 @@ class StoryPlayView extends JPanel {
 					g.setStroke(new BasicStroke(3f));
 					g.drawRoundRect(r.x - 2, r.y - 2, r.width + 4, r.height + 4, 20, 20);
 				}
+				// after the highlight, so the icon is on top of it
+				drawComplete(g, host.stageCompletion(c, c.stages.get(i)), r, COMPLETE_STAGE_WIDTH, COMPLETE_STAGE_X, COMPLETE_STAGE_Y);
 			}
 			g.setComposite(old);
 			if (stageRects.length == 0) {
@@ -786,6 +844,10 @@ class StoryPlayView extends JPanel {
 			g.setColor(INFO_COLOR);
 			g.fillRoundRect(infoRect.x, infoRect.y, infoRect.width, infoRect.height, INFO_ARC, INFO_ARC);
 			drawFit(g, StoryUtil.stageName(pac, c.stages.get(stageIdx)), infoRect, INFO_NAME_SIZE, Color.WHITE);
+			StoryStage cur = c.stages.get(stageIdx);
+			drawComplete(g, host.stageCompletion(c, cur), infoRect, COMPLETE_INFO_WIDTH, COMPLETE_INFO_X, COMPLETE_INFO_Y);
+			drawMedals(g, c, cur);
+			drawButton(g, StoryAssets.medal(MEDAL_INFO_NAME), medalInfoBtn, "Info", false);
 		}
 
 		// buttons

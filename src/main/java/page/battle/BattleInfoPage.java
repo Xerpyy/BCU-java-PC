@@ -145,6 +145,11 @@ public class BattleInfoPage extends KeyHandler implements OuterBox {
 		return basis.sb.ebase.health <= 0 && basis.sb.ubase.health > 0;
 	}
 
+	//@return the running battle, used by story mode to track medals
+	protected common.battle.StageBasis getStageBasis() {
+		return basis.sb;
+	}
+
 	@Override
 	public void callBack(Object o) {
 		BCMusic.stopAll();

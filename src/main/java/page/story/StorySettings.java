@@ -178,7 +178,25 @@ final class StorySettings {
 	 */
 	static final int INFO_X = 20, INFO_Y = -1, INFO_GAP_Y = 20;
 	static final int INFO_WIDTH = 360, INFO_NAME_HEIGHT = 90;
-	static final float INFO_NAME_SIZE = 44f;
+	static final float INFO_NAME_SIZE = 66f;
 	static final Color INFO_COLOR = new Color(0, 0, 0, 150);
 	static final int INFO_ARC = 24;
+
+	// ======================================================================
+	// Story mode: medals. Images are in ASSET_FOLDER + MEDAL_FOLDER, named
+	// <medal><1-4>.png, mastery<1-4>.png, complete1.png, complete2.png, info.png
+	// ======================================================================
+
+	static final String MEDAL_FOLDER = "medals/";
+	static final String MEDAL_INFO_NAME = "info", MEDAL_COMPLETE_NAME = "complete";
+
+	//medal position
+	static final int MEDAL_WIDTH = 70, MEDAL_SPACING = 8, MEDAL_GAP_X = 12;
+	//info button
+	static final int MEDAL_INFO_WIDTH = 40, MEDAL_INFO_X = 0, MEDAL_INFO_GAP_Y = 5;
+
+	// "complete" medal
+	static final int COMPLETE_STAGE_WIDTH = 44, COMPLETE_STAGE_X = -10, COMPLETE_STAGE_Y = -10;
+	static final int COMPLETE_INFO_WIDTH = 50, COMPLETE_INFO_X = -15, COMPLETE_INFO_Y = -15;
+	static final int COMPLETE_CHAPTER_WIDTH = 60, COMPLETE_CHAPTER_X = -17, COMPLETE_CHAPTER_Y = -15;
 }
