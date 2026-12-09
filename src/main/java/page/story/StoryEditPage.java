@@ -5,6 +5,7 @@ import common.pack.Context.ErrType;
 import common.pack.PackData.UserPack;
 import common.pack.Source.Workspace;
 import common.pack.story.Story;
+import common.pack.story.StoryBackgrounds;
 import common.pack.story.StoryChapter;
 import common.pack.story.StoryIO;
 import common.pack.story.StoryPack;
@@ -12,12 +13,16 @@ import common.pack.story.StoryStage;
 import common.util.stage.Stage;
 import common.util.stage.StageMap;
 import main.Opts;
+import common.util.unit.Form;
 import page.JBTN;
 import page.JL;
 import page.JTF;
 import page.Page;
+import page.info.filter.UnitFindPage;
 
+import javax.imageio.ImageIO;
 import javax.swing.*;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.io.File;
 import java.io.IOException;
@@ -25,6 +30,8 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.Vector;
 
 /**
@@ -40,6 +47,10 @@ public class StoryEditPage extends Page {
 
 	private final JBTN back = new JBTN(0, "back");
 	private final JBTN medal = new JBTN("Medal editor");
+	private final JBTN decor = new JBTN("Decorations");
+	private final JBTN icon = new JBTN("Player icon");
+	private final JBTN clearIcon = new JBTN("Clear icon");
+	private UnitFindPage ufp;
 
 	private final JL lbs = new JL("Stories");
 	private final JList<Story> jls = new JList<>();
@@ -57,6 +68,10 @@ public class StoryEditPage extends Page {
 	private final JTF jtfc = new JTF();
 	private final JL lbb = new JL("Background");
 	private final JComboBox<String> cbb = new JComboBox<>();
+	private final JTF colorField = new JTF();
+	private final JBTN bgImport = new JBTN("Import background");
+	private final JBTN bgDelete = new JBTN("Delete background");
+	private static File lastBgDir;
 
 	private final JL lbt = new JL("Stages in chapter");
 	private final JList<StoryStage> jlt = new JList<>();
@@ -103,6 +118,9 @@ public class StoryEditPage extends Page {
 		setBounds(0, 0, x, y);
 		set(back, x, y, 0, 0, 200, 50);
 		set(medal, x, y, 250, 0, 250, 50);
+		set(icon, x, y, 550, 0, 500, 50);
+		set(clearIcon, x, y, 1060, 0, 200, 50);
+		set(decor, x, y, 1310, 0, 250, 50);
 		int w = 50;
 		set(lbs, x, y, w, 100, 300, 50);
 		set(jsps, x, y, w, 150, 300, 200);
@@ -117,6 +135,9 @@ public class StoryEditPage extends Page {
 		set(jtfc, x, y, w, 820, 300, 50);
 		set(lbb, x, y, w, 880, 300, 50);
 		set(cbb, x, y, w, 930, 300, 50);
+		set(colorField, x, y, w, 990, 300, 50);
+		set(bgImport, x, y, w, 1050, 300, 50);
+		set(bgDelete, x, y, w, 1110, 300, 50);
 		w += 320;
 		set(lbt, x, y, w, 100, 300, 50);
 		set(jspt, x, y, w, 150, 300, 450);
@@ -173,6 +194,30 @@ public class StoryEditPage extends Page {
 		CommonStatic.ctx.noticeErr(() -> StoryIO.write(sp, ws), ErrType.WARN, "failed to save Storypack.json");
 	}
 
+	//back from the unit list: take the unit that was selected
+	@Override
+	protected void renew() {
+		if (ufp != null) {
+			Form f = ufp.getForm();
+			Story s = story();
+			ufp = null;
+			if (f != null && s != null && canSave) {
+				s.setIcon(f);
+				save();
+			}
+		}
+		updateIcon();
+		// decorations may have changed
+		mapView.repaint();
+	}
+	private void updateIcon() {
+		Story s = story();
+		icon.setEnabled(s != null && canSave);
+		clearIcon.setEnabled(s != null && canSave && s.iconUnit != null);
+		Form f = s == null ? null : s.getIcon();
+		icon.setText(s == null ? "Player icon" : f == null ? "Player icon: lineup unit" : "Player icon: " + f.names.toString());
+	}
+
 	private Story story() {
 		return jls.getSelectedValue();
 	}
@@ -201,6 +246,7 @@ public class StoryEditPage extends Page {
 		setList(jlc, s == null ? new ArrayList<StoryChapter>() : s.chapters, null);
 		selectChapter();
 		refreshMaps();
+		updateIcon();
 	}
 
 	private void selectChapter() {
@@ -257,7 +303,7 @@ public class StoryEditPage extends Page {
 		change(true);
 		cbb.removeAllItems();
 		cbb.addItem(NONE);
-		for (String n : StoryAssets.backgrounds())
+		for (String n : allBackgrounds())
 			cbb.addItem(n);
 		if (c != null && !c.background.isEmpty()) {
 			boolean found = false;
@@ -271,6 +317,106 @@ public class StoryEditPage extends Page {
 			cbb.setSelectedIndex(0);
 		cbb.setEnabled(c != null);
 		change(false);
+		updateColorField();
+		updateBgButtons();
+	}
+
+	//backgrounds
+	private List<String> allBackgrounds() {
+		Set<String> ans = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+		for (String n : StoryAssets.backgrounds())
+			ans.add(n);
+		ans.addAll(sp.backgrounds);
+		return new ArrayList<>(ans);
+	}
+
+	private void updateBgButtons() {
+		boolean ws = canSave && pac.source instanceof Workspace;
+		Object sel = cbb.getSelectedItem();
+		bgImport.setEnabled(ws);
+		bgDelete.setEnabled(ws && sel != null && sp.backgrounds.contains(sel));
+	}
+
+	private void importBackground() {
+		if (!canSave || !(pac.source instanceof Workspace))
+			return;
+		JFileChooser fc = new JFileChooser(lastBgDir);
+		fc.setDialogTitle("Import map background");
+		fc.setFileFilter(new FileNameExtensionFilter("PNG images", "png"));
+		if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION)
+			return;
+		lastBgDir = fc.getCurrentDirectory();
+		File f = fc.getSelectedFile();
+		try {
+			if (!StoryBackgrounds.isImage(f.getName()) || ImageIO.read(f) == null) {
+				Opts.pop("This file is not a png image that can be read.", "Import background");
+				return;
+			}
+			Set<String> taken = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+			taken.addAll(allBackgrounds());
+			String name = StoryBackgrounds.importFile((Workspace) pac.source, f, taken);
+			sp.backgrounds.add(name);
+			StoryChapter c = chapter();
+			if (c != null)
+				c.background = name;
+			save();
+			refreshBackgrounds();
+			mapView.setChapter(pac, c);
+			updateWarn();
+		} catch (Exception e) {
+			e.printStackTrace();
+			Opts.pop("Import failed: " + e.getMessage(), "Import background");
+		}
+	}
+
+	private void deleteBackground() {
+		Object sel = cbb.getSelectedItem();
+		if (!canSave || !(pac.source instanceof Workspace) || sel == null || !sp.backgrounds.contains(sel))
+			return;
+		String name = (String) sel;
+		int uses = sp.countBackgroundUse(name);
+		if (!Opts.conf("Delete the background " + name + "?" + (uses == 0 ? "" : " " + uses + " chapter(s) will have no background afterwards, their color stays.")))
+			return;
+		sp.removeBackground(name);
+		if (!StoryBackgrounds.delete((Workspace) pac.source, name))
+			Opts.pop("The file " + name + " could not be deleted from the maps folder.", "Delete background");
+		save();
+		refreshBackgrounds();
+		mapView.setChapter(pac, chapter());
+		updateWarn();
+	}
+
+	private void updateColorField() {
+		StoryChapter c = chapter();
+		colorField.setEnabled(c != null && canSave);
+		change(true);
+		colorField.setText(c == null ? "" : ((c.color >> 16) & 255) + ", " + ((c.color >> 8) & 255) + ", " + (c.color & 255));
+		change(false);
+	}
+
+	//background color stuff
+	private void applyColor() {
+		StoryChapter c = chapter();
+		if (c == null || !canSave)
+			return;
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d+").matcher(colorField.getText());
+		List<Integer> v = new ArrayList<>();
+		while (m.find()) {
+			try {
+				v.add(Math.max(0, Math.min(255, Integer.parseInt(m.group()))));
+			} catch (NumberFormatException e) {
+				v.add(-1);
+			}
+		}
+		if (v.size() == 3 && !v.contains(-1)) {
+			int rgb = (v.get(0) << 16) | (v.get(1) << 8) | v.get(2);
+			if (rgb != c.color) {
+				c.color = rgb;
+				save();
+				mapView.setChapter(pac, c);
+			}
+		}
+		updateColorField();
 	}
 
 	private void updateButtons() {
@@ -381,6 +527,9 @@ public class StoryEditPage extends Page {
 	private void ini() {
 		add(back);
 		add(medal);
+		add(icon);
+		add(clearIcon);
+		add(decor);
 		add(lbs);
 		add(jsps);
 		add(adds);
@@ -394,6 +543,10 @@ public class StoryEditPage extends Page {
 		add(jtfc);
 		add(lbb);
 		add(cbb);
+		add(colorField);
+		add(bgImport);
+		add(bgDelete);
+		colorField.setHint("Background color: R, G, B");
 		add(lbt);
 		add(jspt);
 		add(upt);
@@ -446,6 +599,16 @@ public class StoryEditPage extends Page {
 	private void addListeners() {
 		back.setLnr(x -> changePanel(getFront()));
 		medal.setLnr(x -> changePanel(new StoryMedalEditPage(getThis(), pac, sp, canSave, this::save)));
+		decor.setLnr(x -> changePanel(new StoryDecorEditPage(getThis(), pac, sp, canSave, this::save)));
+		icon.setLnr(x -> changePanel(ufp = new UnitFindPage(getThis())));
+		clearIcon.setLnr(x -> {
+			Story s = story();
+			if (s == null)
+				return;
+			s.setIcon(null);
+			save();
+			updateIcon();
+		});
 
 		// stories
 		jls.addListSelectionListener(e -> {
@@ -543,7 +706,13 @@ public class StoryEditPage extends Page {
 			save();
 			mapView.setChapter(pac, c);
 			updateWarn();
+			updateBgButtons();
 		});
+		bgImport.setLnr(x -> importBackground());
+		bgDelete.setLnr(x -> deleteBackground());
+
+		colorField.setLnr(e -> applyColor());
+		colorField.addActionListener(e -> applyColor());
 
 		// stages of the chapter
 		jlt.addListSelectionListener(e -> {

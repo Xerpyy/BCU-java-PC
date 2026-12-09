@@ -1,6 +1,10 @@
 package page.story;
 
 import common.CommonStatic;
+import common.pack.PackData.UserPack;
+import common.pack.Source;
+import common.pack.Source.Workspace;
+import common.pack.story.StoryBackgrounds;
 
 import javax.imageio.ImageIO;
 import java.awt.*;
@@ -8,6 +12,7 @@ import java.awt.font.GlyphVector;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.InputStream;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -104,8 +109,35 @@ final class StoryAssets {
 		return ans;
 	}
 
-	//@return the background image in raw size
-	static BufferedImage background(String name) {
+	private static final Map<String, BufferedImage> CUSTOM = new HashMap<>();
+	private static final Map<String, Long> CUSTOM_MOD = new HashMap<>();
+	//@return an image the pack author imported, null if the pack does not have it.
+	private static BufferedImage custom(UserPack pac, String name) {
+		if (pac == null || !StoryBackgrounds.validName(name))
+			return null;
+		Source src = pac.source;
+		String key = pac.getSID() + "/" + name;
+		long mod = src instanceof Workspace ? StoryBackgrounds.file((Workspace) src, name).lastModified() : 0;
+		Long old = CUSTOM_MOD.get(key);
+		if (old != null && old.longValue() == mod)
+			return CUSTOM.get(key);
+		BufferedImage img = null;
+		try (InputStream is = StoryBackgrounds.open(src, name)) {
+			if (is != null)
+				img = ImageIO.read(is);
+		} catch (Exception e) {
+			System.out.println("Failed to read story background " + key + " : " + e);
+		}
+		CUSTOM.put(key, img);
+		CUSTOM_MOD.put(key, mod);
+		return img;
+	}
+	//@return the background image in raw size. Images imported into the pack come first
+	static BufferedImage background(UserPack pac, String name) {
+		BufferedImage c = custom(pac, name);
+		return c != null ? c : tempBackground(name);
+	}
+	private static BufferedImage tempBackground(String name) {
 		if (name == null || name.isEmpty() || name.contains("/") || name.contains("\\") || name.contains(".."))
 			return null;
 		File f = file(StorySettings.BACKGROUND_FOLDER + name);

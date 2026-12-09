@@ -2,9 +2,12 @@ package page.story;
 
 import common.pack.PackData.UserPack;
 import common.pack.story.StoryChapter;
+import common.pack.story.StoryDecoration;
 import common.pack.story.StoryStage;
 
 import javax.swing.*;
+import common.util.anim.EAnimU;
+
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -33,6 +36,14 @@ class StoryMapView extends JPanel {
 	};
 
 	private boolean dragging, moved;
+	//decorations: they can be drawn and, in decor mode, selected and moved instead of the stages
+	private final StoryDecor.Anims anims = new StoryDecor.Anims();
+	private boolean decorMode;
+	private StoryDecoration selectedDecor;
+	//where the decoration was grabbed, so it does not jump when dragged
+	private int grabDx, grabDy;
+	private Consumer<StoryDecoration> onSelectDecor = d -> {
+	};
 	private Point panStart, viewStart;
 
 	StoryMapView() {
@@ -46,8 +57,25 @@ class StoryMapView extends JPanel {
 				}
 				if (!SwingUtilities.isLeftMouseButton(e) || chapter == null)
 					return;
-				StoryStage hit = hit(e.getX(), e.getY());
 				moved = false;
+				if (decorMode) {
+					StoryDecoration dh = hitDecor(e.getX(), e.getY());
+					if (dh != null) {
+						selectedDecor = dh;
+						grabDx = dh.x - e.getX();
+						grabDy = dh.y - e.getY();
+						onSelectDecor.accept(dh);
+						dragging = true;
+						repaint();
+					} else if (selectedDecor != null && chapter.decorations.contains(selectedDecor)) {
+						grabDx = 0;
+						grabDy = 0;
+						moveDecor(e.getX(), e.getY());
+						dragging = true;
+					}
+					return;
+				}
+				StoryStage hit = hit(e.getX(), e.getY());
 				if (hit != null) {
 					selected = hit;
 					onSelect.accept(hit);
@@ -63,6 +91,8 @@ class StoryMapView extends JPanel {
 			public void mouseDragged(MouseEvent e) {
 				if (panStart != null)
 					pan(e);
+				else if (dragging && decorMode)
+					moveDecor(e.getX(), e.getY());
 				else if (dragging)
 					moveSelected(e.getX(), e.getY());
 			}
@@ -94,11 +124,56 @@ class StoryMapView extends JPanel {
 		onMoved = mv;
 	}
 
+	//called when the user selects a decoration by clicking it
+	void setDecorCallback(Consumer<StoryDecoration> sel) {
+		onSelectDecor = sel;
+	}
+	//true: clicking and dragging works on the decorations, false: on the stages
+	void setDecorMode(boolean on) {
+		decorMode = on;
+		dragging = false;
+		repaint();
+	}
+	void setSelectedDecor(StoryDecoration d) {
+		selectedDecor = d;
+		repaint();
+	}
+	//a decoration got another unit or enemy
+	void decorChanged(StoryDecoration d) {
+		anims.forget(d);
+		repaint();
+	}
+	void clamp(StoryDecoration d) {
+		d.x = Math.max(0, bg == null ? d.x : Math.min(bg.getWidth() - 1, d.x));
+		d.y = Math.max(0, bg == null ? d.y : Math.min(bg.getHeight() - 1, d.y));
+	}
+	private StoryDecoration hitDecor(int px, int py) {
+		List<StoryDecoration> list = chapter.decorations;
+		for (int i = list.size() - 1; i >= 0; i--)
+			if (StoryDecor.hitBox(list.get(i)).contains(px, py))
+				return list.get(i);
+		return null;
+	}
+
+	private void moveDecor(int px, int py) {
+		int ox = selectedDecor.x, oy = selectedDecor.y;
+		selectedDecor.x = px + grabDx;
+		selectedDecor.y = py + grabDy;
+		clamp(selectedDecor);
+		if (ox != selectedDecor.x || oy != selectedDecor.y) {
+			moved = true;
+			repaint();
+		}
+	}
+
 	//show a chapter, null to show nothing. Also reloads the background image
 	void setChapter(UserPack p, StoryChapter c) {
+		if (c != chapter)
+			anims.clear();
 		pac = p;
 		chapter = c;
-		bg = c == null ? null : StoryAssets.background(c.background);
+		bg = c == null ? null : StoryAssets.background(p, c.background);
+		setBackground(new Color(c == null ? StoryChapter.DEFAULT_COLOR : c.color));
 		setPreferredSize(bg != null ? new Dimension(bg.getWidth(), bg.getHeight()) : new Dimension(DEF_W, DEF_H));
 		revalidate();
 		repaint();
@@ -220,6 +295,25 @@ class StoryMapView extends JPanel {
 		}
 		if (chapter == null)
 			return;
+
+		// decorations first, so the stage markers are on top of them. The editor shows the first frame
+		for (StoryDecoration d : chapter.decorations) {
+			EAnimU ua = anims.get(d);
+			if (ua != null)
+				StoryDecor.draw(g, d, ua);
+			else {
+				Rectangle hb = StoryDecor.hitBox(d);
+				g.setColor(Color.LIGHT_GRAY);
+				g.drawRect(hb.x, hb.y, hb.width, hb.height);
+				g.drawString("?", d.x - 3, d.y - hb.height / 2);
+			}
+		}
+		if (decorMode && selectedDecor != null && chapter.decorations.contains(selectedDecor)) {
+			Rectangle hb = StoryDecor.hitBox(selectedDecor);
+			g.setColor(SELECT_COLOR);
+			g.setStroke(new BasicStroke(3f));
+			g.drawRect(hb.x, hb.y, hb.width, hb.height);
+		}
 
 		List<StoryStage> list = chapter.stages;
 		BufferedImage conn = StoryAssets.connector();

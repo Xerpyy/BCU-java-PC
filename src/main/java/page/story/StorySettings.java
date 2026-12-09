@@ -73,7 +73,7 @@ final class StorySettings {
 	// ======================================================================
 
 	//debug unlock all
-	static final boolean UNLOCK_ALL = true;
+	static final boolean UNLOCK_ALL = false;
 	static final double MAP_ZOOM = 1.8;
 	static final double CAMERA_FOCUS_Y = 0.55;
 	static final double CAT_SPEED = 500;
@@ -199,4 +199,38 @@ final class StorySettings {
 	static final int COMPLETE_STAGE_WIDTH = 44, COMPLETE_STAGE_X = -10, COMPLETE_STAGE_Y = -10;
 	static final int COMPLETE_INFO_WIDTH = 50, COMPLETE_INFO_X = -15, COMPLETE_INFO_Y = -15;
 	static final int COMPLETE_CHAPTER_WIDTH = 60, COMPLETE_CHAPTER_X = -17, COMPLETE_CHAPTER_Y = -15;
+
+	// ======================================================================
+	// Story mode: list of incoming enemies, in the info section, below the info button.
+	// It scrolls with the mouse wheel or by dragging, the icons keep their size.
+	// ======================================================================
+
+	static final String ENEMY_TITLE = "Incoming enemies";
+	static final float ENEMY_TITLE_SIZE = 28f;
+	static final int ENEMY_TITLE_HEIGHT = 44;
+
+	/**
+	 * the panel: width, and height. ENEMY_PANEL_HEIGHT = -1 fills the space down to the buttons
+	 * ENEMY_GAP_Y is the space to the info button
+	 * not drawn if there is not enough room for one row of icons
+	 */
+	static final int ENEMY_PANEL_WIDTH = 220, ENEMY_PANEL_HEIGHT = -1, ENEMY_GAP_Y = 15;
+
+	//size of one icon (the enemy icons of BCU are 85 x 32), the space between icons, the space to the panel border
+	static final int ENEMY_ICON_WIDTH = 170, ENEMY_ICON_HEIGHT = 64, ENEMY_ICON_SPACING = 1, ENEMY_PADDING = 5;
+
+	//pixels scrolled by one step of the mouse wheel, width of the scroll bar
+	static final int ENEMY_SCROLL_STEP = 40, ENEMY_SCROLLBAR_WIDTH = 6;
+	static final Color ENEMY_BAR_COLOR = new Color(255, 255, 255, 120);
+	static final Color ENEMY_ICON_BACK_COLOR = new Color(60, 60, 60, 200);
+
+	// ======================================================================
+	// Story mode: decorations (unit and enemy animations put on the map)
+	// ======================================================================
+
+	static final float DECOR_BASE_SCALE = 1f;
+	static final AnimU.UType DECOR_ANIM = AnimU.UType.IDLE;
+
+	//the box in which a decoration can be clicked in the editor
+	static final int DECOR_HIT_WIDTH = 100, DECOR_HIT_HEIGHT = 120;
 }

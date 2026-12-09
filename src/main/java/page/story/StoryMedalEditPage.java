@@ -53,9 +53,9 @@ public class StoryMedalEditPage extends Page {
 	private final StoryPack sp;
 	private final boolean canSave;
 	private final Runnable saver;
-	//stage and medal type the user started typing an X for, the selection may change before the field loses focus
-	private StoryStage editS;
-	private String editT;
+	//the stage and the medal types that the fields show, so a value that was typed goes to the right stage
+	private StoryStage shownS;
+	private final String[] shownT = new String[2];
 
 	public StoryMedalEditPage(Page p, UserPack pack, StoryPack story, boolean canSave, Runnable save) {
 		super(p);
@@ -155,6 +155,7 @@ public class StoryMedalEditPage extends Page {
 	}
 
 	private void selectStage() {
+		flush();
 		StoryStage s = stage();
 		change(true);
 		List<StoryMedalSlot> ms = s == null ? new ArrayList<StoryMedalSlot>() : s.getMedals();
@@ -164,6 +165,9 @@ public class StoryMedalEditPage extends Page {
 			jtv[i].setText(m == null || !StoryMedal.hasValue(m.type) ? "" : "" + m.value);
 			lbd[i].setText(m == null ? "" : StoryMedalText.describe(m));
 		}
+		shownS = s;
+		for (int i = 0; i < 2; i++)
+			shownT[i] = i < ms.size() ? ms.get(i).type : null;
 		note.setText(s == null ? "" : s.medals.isEmpty() ? "No medals set, this stage uses nouber and nopowerup" : "");
 		change(false);
 		updateButtons();
@@ -180,15 +184,21 @@ public class StoryMedalEditPage extends Page {
 		reset.setEnabled(en && !s.medals.isEmpty());
 	}
 
-	//sets the X of one medal of a stage
-	private void applyValue(StoryStage s, String type, String text) {
+	//puts the typed X values into the stage they were typed for, before the fields show something else
+	private void flush() {
+		for (int i = 0; i < 2; i++)
+			applyValue(shownS, shownT[i], jtv[i].getText(), false);
+	}
+
+	private void applyValue(StoryStage s, String type, String text, boolean refresh) {
 		if (s == null || type == null || !canSave || !StoryMedal.hasValue(type))
 			return;
 		int v;
 		try {
 			v = Math.max(0, Integer.parseInt(text.trim()));
 		} catch (NumberFormatException e) {
-			selectStage();
+			if (refresh)
+				selectStage();
 			return;
 		}
 		for (StoryMedalSlot m : s.medals)
@@ -196,7 +206,7 @@ public class StoryMedalEditPage extends Page {
 				m.value = v;
 				saver.run();
 			}
-		if (s == stage())
+		if (refresh && s == stage())
 			selectStage();
 		jlt.repaint();
 	}
@@ -324,15 +334,8 @@ public class StoryMedalEditPage extends Page {
 				}
 				apply();
 			});
-			jtv[i].addFocusListener(new java.awt.event.FocusAdapter() {
-				@Override
-				public void focusGained(java.awt.event.FocusEvent e) {
-					editS = stage();
-					editT = (String) cbm[ind].getSelectedItem();
-				}
-			});
-			jtv[i].setLnr(e -> applyValue(editS, editT, jtv[ind].getText()));
-			jtv[i].addActionListener(e -> applyValue(stage(), (String) cbm[ind].getSelectedItem(), jtv[ind].getText()));
+			jtv[i].setLnr(e -> applyValue(shownS, shownT[ind], jtv[ind].getText(), true));
+			jtv[i].addActionListener(e -> applyValue(shownS, shownT[ind], jtv[ind].getText(), true));
 		}
 		reset.setLnr(x -> {
 			StoryStage s = stage();

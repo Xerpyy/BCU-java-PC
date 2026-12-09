@@ -13,7 +13,10 @@ import common.pack.story.StoryProgress;
 import common.pack.story.StorySave;
 import common.pack.story.StorySaveIO;
 import common.pack.story.StoryStage;
+import common.pack.Identifier;
 import common.util.stage.Limit;
+import common.util.unit.AbEnemy;
+import common.util.stage.SCDef;
 import common.util.stage.Stage;
 import main.Opts;
 import page.JBTN;
@@ -21,7 +24,11 @@ import page.Page;
 import page.basis.BasisPage;
 
 import javax.swing.*;
+import java.awt.event.KeyEvent;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Chapter and Stage selection.
@@ -36,7 +43,11 @@ public class StoryMapPage extends Page {
 	private final StoryProgress progress;
 	private final StoryMedalSave medals;
 	private final StoryPlayView view;
+	private final Story story;
 	private boolean started = false;
+	//debug: keys that are down, and whether A + O already did its job for this press
+	private final Set<Integer> held = new HashSet<>();
+	private boolean debugDone;
 	private StoryBattlePage battle;
 	private StoryChapter fightChapter;
 	private StoryStage fightStage;
@@ -44,6 +55,7 @@ public class StoryMapPage extends Page {
 	public StoryMapPage(Page p, UserPack pack, Story story) {
 		super(p);
 		pac = pack;
+		this.story = story;
 		save = StorySaveIO.load(pack.getSID(), story.id);
 		medals = StoryMedalIO.load(pack.getSID(), story.id);
 		progress = new StoryProgress(story, save);
@@ -127,6 +139,11 @@ public class StoryMapPage extends Page {
 			public void showMedalInfo(StoryChapter c, StoryStage s) {
 				medalInfo(c, s);
 			}
+
+			@Override
+			public List<AbEnemy> enemies(StoryChapter c, StoryStage s) {
+				return enemiesOf(s);
+			}
 		});
 		add(back);
 		add(view);
@@ -135,6 +152,20 @@ public class StoryMapPage extends Page {
 		back.setLnr(x -> changePanel(getFront()));
 		view.start(save.lastChapter, save.lastStage);
 		started = true;
+	}
+
+	//@return every enemy that appears in the stage once, in the order of the stage data
+	private List<AbEnemy> enemiesOf(StoryStage s) {
+		List<AbEnemy> ans = new ArrayList<>();
+		Stage st = StoryUtil.resolveStage(pac, s.stage);
+		if (st == null || st.data == null || st.data.getSimple() == null)
+			return ans;
+		for (SCDef.Line line : st.data.getSimple()) {
+			AbEnemy e = line == null || line.enemy == null ? null : Identifier.get(line.enemy);
+			if (e != null && !ans.contains(e))
+				ans.add(e);
+		}
+		return ans;
 	}
 
 	//conditions of the medals of a stage and what was earned so far
@@ -221,9 +252,45 @@ public class StoryMapPage extends Page {
 		changePanel(battle);
 	}
 
+	//debug: A + O together mark the selected stage as cleared in the progress save, might keep this for final release
+	@Override
+	protected void keyPressed(KeyEvent e) {
+		held.add(e.getKeyCode());
+		if (!debugDone && held.contains(KeyEvent.VK_A) && held.contains(KeyEvent.VK_O)) {
+			debugDone = true;
+			debugClearSelected();
+		}
+	}
+
+	@Override
+	protected void keyReleased(KeyEvent e) {
+		held.remove(e.getKeyCode());
+		if (!held.contains(KeyEvent.VK_A) || !held.contains(KeyEvent.VK_O))
+			debugDone = false;
+	}
+
+	private void debugClearSelected() {
+		StoryChapter c = null;
+		StoryStage s = null;
+		for (StoryChapter ch : story.chapters)
+			if (ch.id.equals(save.lastChapter)) {
+				c = ch;
+				for (StoryStage st : ch.stages)
+					if (st.id.equals(save.lastStage))
+						s = st;
+			}
+		if (c == null || s == null || !progress.markCleared(c, s))
+			return;
+		saveProgress();
+		view.stageCleared(c, s);
+	}
+
 	//called when this page is shown again, including when coming back from a battle
 	@Override
 	protected void renew() {
+		// key releases are not seen while another page is shown
+		held.clear();
+		debugDone = false;
 		// the lineup may have been edited
 		view.refreshUnit();
 		if (battle == null)

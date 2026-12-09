@@ -4,12 +4,16 @@ import common.battle.BasisSet;
 import common.pack.PackData.UserPack;
 import common.pack.story.Story;
 import common.pack.story.StoryChapter;
+import common.pack.story.StoryDecoration;
 import common.pack.story.StoryMedalSave;
 import common.pack.story.StoryProgress;
 import common.pack.story.StoryStage;
 import common.system.P;
+import common.system.VImg;
+import common.system.fake.FakeImage;
 import common.util.anim.AnimU;
 import common.util.anim.EAnimU;
+import common.util.unit.AbEnemy;
 import common.util.unit.Form;
 import utilpc.awt.FG2D;
 
@@ -19,6 +23,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
+import java.util.ArrayList;
 import java.util.List;
 
 import static page.story.StorySettings.*;
@@ -71,6 +76,8 @@ class StoryPlayView extends JPanel {
 		int chapterCompletion(StoryChapter c);
 		//the info button was pressed, show what the medals of the stage need
 		void showMedalInfo(StoryChapter c, StoryStage s);
+		//@return the enemies that appear in the stage, each once
+		List<AbEnemy> enemies(StoryChapter c, StoryStage s);
 	}
 
 	private final UserPack pac;
@@ -91,6 +98,9 @@ class StoryPlayView extends JPanel {
 	//the first unit of the lineup, shown instead of the cat
 	private Form unitForm;
 	private EAnimU unitAnim;
+	//decorations of the shown chapter, and the time left over of their animations
+	private final StoryDecor.Anims decorAnims = new StoryDecor.Anims();
+	private double decorAcc;
 	private AnimU.UType unitType;
 	private double animAcc;
 	private boolean faceRight;
@@ -101,6 +111,12 @@ class StoryPlayView extends JPanel {
 	private Rectangle attackBtn = new Rectangle(), lineupBtn = new Rectangle(), stageDataBtn = new Rectangle();
 	private Rectangle infoRect = new Rectangle(), medalInfoBtn = new Rectangle();
 	private Rectangle richBtn = new Rectangle(), sniperBtn = new Rectangle();
+	//incoming enemies: the panel, the visible part of the icons, what is shown, and the scroll position in pixels
+	private Rectangle enemyRect = new Rectangle(), enemyView = new Rectangle();
+	private StoryChapter enemyChapter;
+	private int enemyStage = -2, enemyScroll, enemyContent, pressScroll;
+	private List<BufferedImage> enemyImgs = new ArrayList<>();
+	private boolean pressOnEnemy;
 	private Rectangle[] starRects = new Rectangle[0];
 	private Rectangle[] stageRects = new Rectangle[0];
 	private boolean pressed, pressOnUi, dragged;
@@ -125,10 +141,21 @@ class StoryPlayView extends JPanel {
 				pressCamX = camX;
 				pressCamY = camY;
 				pressOnUi = isUi(e.getX(), e.getY());
+				pressOnEnemy = enemyRect.contains(e.getX(), e.getY());
+				pressScroll = enemyScroll;
 			}
 
 			@Override
 			public void mouseDragged(MouseEvent e) {
+				if (pressed && pressOnEnemy) {
+					// dragging the list scrolls it
+					int dy = e.getY() - pressY;
+					if (dragged || Math.abs(dy) >= 6) {
+						dragged = true;
+						setEnemyScroll(pressScroll - dy);
+					}
+					return;
+				}
 				if (!pressed || pressOnUi)
 					return;
 				int dx = e.getX() - pressX, dy = e.getY() - pressY;
@@ -153,6 +180,109 @@ class StoryPlayView extends JPanel {
 		};
 		addMouseListener(ma);
 		addMouseMotionListener(ma);
+		addMouseWheelListener(e -> {
+			if (enemyRect.contains(e.getPoint()))
+				setEnemyScroll(enemyScroll + (int) Math.round(e.getPreciseWheelRotation() * ENEMY_SCROLL_STEP));
+		});
+	}
+
+	//incoming enemies
+	private void setEnemyScroll(int v) {
+		enemyScroll = Math.max(0, Math.min(v, Math.max(0, enemyContent - enemyView.height)));
+		repaint();
+	}
+
+	//@return the icon of the enemy, null if it has none
+	private static BufferedImage iconOf(AbEnemy e) {
+		VImg v = e == null ? null : e.getIcon();
+		FakeImage fi = v == null ? null : v.getImg();
+		Object b = fi == null ? null : fi.bimg();
+		return b instanceof BufferedImage ? (BufferedImage) b : null;
+	}
+
+	private int enemyColumns() {
+		int inner = ENEMY_PANEL_WIDTH - 2 * ENEMY_PADDING - ENEMY_SCROLLBAR_WIDTH - ENEMY_ICON_SPACING;
+		return Math.max(1, (inner + ENEMY_ICON_SPACING) / (ENEMY_ICON_WIDTH + ENEMY_ICON_SPACING));
+	}
+
+	//places the panel
+	private void layoutEnemies(int h) {
+		StoryChapter c = chapter();
+		if (c != enemyChapter || stageIdx != enemyStage) {
+			enemyChapter = c;
+			enemyStage = stageIdx;
+			enemyScroll = 0;
+			enemyImgs = new ArrayList<>();
+			if (c != null && stageIdx >= 0)
+				for (AbEnemy e : host.enemies(c, c.stages.get(stageIdx)))
+					enemyImgs.add(iconOf(e));
+		}
+		int x = infoRect.x, y = medalInfoBtn.y + medalInfoBtn.height + ENEMY_GAP_Y;
+		int bottom = h - UI_MARGIN;
+		if (ENEMY_PANEL_HEIGHT >= 0)
+			bottom = y + ENEMY_PANEL_HEIGHT;
+		else {
+			// stop above the buttons that are below the panel
+			List<Rectangle> below = new ArrayList<>();
+			below.add(attackBtn);
+			below.add(lineupBtn);
+			below.add(stageDataBtn);
+			below.add(richBtn);
+			below.add(sniperBtn);
+			for (Rectangle r : starRects)
+				below.add(r);
+			for (Rectangle r : below)
+				if (r.x < x + ENEMY_PANEL_WIDTH && r.x + r.width > x && r.y >= y)
+					bottom = Math.min(bottom, r.y - ENEMY_GAP_Y);
+		}
+		int viewH = bottom - y - ENEMY_TITLE_HEIGHT - ENEMY_PADDING;
+		if (enemyChapter == null || stageIdx < 0 || viewH < ENEMY_ICON_HEIGHT) {
+			enemyRect = new Rectangle();
+			enemyView = new Rectangle();
+			return;
+		}
+		enemyRect = new Rectangle(x, y, ENEMY_PANEL_WIDTH, bottom - y);
+		enemyView = new Rectangle(x + ENEMY_PADDING, y + ENEMY_TITLE_HEIGHT, ENEMY_PANEL_WIDTH - 2 * ENEMY_PADDING, viewH);
+		int rows = (enemyImgs.size() + enemyColumns() - 1) / enemyColumns();
+		enemyContent = rows == 0 ? 0 : rows * (ENEMY_ICON_HEIGHT + ENEMY_ICON_SPACING) - ENEMY_ICON_SPACING;
+		enemyScroll = Math.max(0, Math.min(enemyScroll, Math.max(0, enemyContent - enemyView.height)));
+	}
+
+	private void paintEnemies(Graphics2D g) {
+		if (enemyRect.isEmpty())
+			return;
+		g.setColor(INFO_COLOR);
+		g.fillRoundRect(enemyRect.x, enemyRect.y, enemyRect.width, enemyRect.height, INFO_ARC, INFO_ARC);
+		Rectangle title = new Rectangle(enemyRect.x, enemyRect.y, enemyRect.width, ENEMY_TITLE_HEIGHT);
+		drawFit(g, ENEMY_TITLE, title, ENEMY_TITLE_SIZE, Color.WHITE);
+		Shape oldClip = g.getClip();
+		g.clipRect(enemyView.x, enemyView.y, enemyView.width, enemyView.height);
+		int cols = enemyColumns();
+		for (int i = 0; i < enemyImgs.size(); i++) {
+			int ix = enemyView.x + (i % cols) * (ENEMY_ICON_WIDTH + ENEMY_ICON_SPACING);
+			int iy = enemyView.y + (i / cols) * (ENEMY_ICON_HEIGHT + ENEMY_ICON_SPACING) - enemyScroll;
+			if (iy + ENEMY_ICON_HEIGHT < enemyView.y || iy > enemyView.y + enemyView.height)
+				continue;
+			BufferedImage img = enemyImgs.get(i);
+			if (img == null) {
+				g.setColor(ENEMY_ICON_BACK_COLOR);
+				g.fillRoundRect(ix, iy, ENEMY_ICON_WIDTH, ENEMY_ICON_HEIGHT, 8, 8);
+				g.setColor(Color.WHITE);
+				g.drawString("?", ix + ENEMY_ICON_WIDTH / 2 - 3, iy + ENEMY_ICON_HEIGHT / 2 + 5);
+				continue;
+			}
+			double sc = Math.min(ENEMY_ICON_WIDTH / (double) img.getWidth(), ENEMY_ICON_HEIGHT / (double) img.getHeight());
+			int dw = (int) Math.round(img.getWidth() * sc), dh = (int) Math.round(img.getHeight() * sc);
+			g.drawImage(img, ix + (ENEMY_ICON_WIDTH - dw) / 2, iy + (ENEMY_ICON_HEIGHT - dh) / 2, dw, dh, null);
+		}
+		g.setClip(oldClip);
+		if (enemyContent > enemyView.height) {
+			// scroll bar
+			int bh = Math.max(20, (int) Math.round(enemyView.height * (double) enemyView.height / enemyContent));
+			int by = enemyView.y + (int) Math.round((enemyView.height - bh) * (enemyScroll / (double) (enemyContent - enemyView.height)));
+			g.setColor(ENEMY_BAR_COLOR);
+			g.fillRoundRect(enemyRect.x + enemyRect.width - ENEMY_PADDING / 2 - ENEMY_SCROLLBAR_WIDTH, by, ENEMY_SCROLLBAR_WIDTH, bh, ENEMY_SCROLLBAR_WIDTH, ENEMY_SCROLLBAR_WIDTH);
+		}
 	}
 
 	// ---- state ----
@@ -183,7 +313,10 @@ class StoryPlayView extends JPanel {
 	private void showChapter(int ci, String stageId) {
 		chapterIdx = ci;
 		StoryChapter c = chapter();
-		bg = c == null ? null : StoryAssets.background(c.background);
+		bg = c == null ? null : StoryAssets.background(pac, c.background);
+		decorAnims.clear();
+		if (c != null)
+			setBackground(new Color(c.color));
 		refreshUnlocks();
 		int si = -1;
 		if (c != null && !c.stages.isEmpty()) {
@@ -276,6 +409,18 @@ class StoryPlayView extends JPanel {
 			}
 			moving = true;
 		}
+		StoryChapter dc = chapter();
+		if (dc != null && !dc.decorations.isEmpty()) {
+			// make the animations of the decorations, then keep them playing
+			for (StoryDecoration d : dc.decorations)
+				decorAnims.get(d);
+			decorAcc += dt * ANIM_FPS;
+			while (decorAcc >= 1) {
+				decorAnims.update();
+				decorAcc -= 1;
+			}
+			moving = true;
+		}
 		double ts = targetScroll();
 		if (Math.abs(ts - rowScroll) > 0.5) {
 			rowScroll += (ts - rowScroll) * Math.min(1, dt * ROW_SCROLL_SPEED);
@@ -352,8 +497,9 @@ class StoryPlayView extends JPanel {
 
 	//pick the first unit of the current lineup again, call when the lineup may have changed
 	void refreshUnit() {
-		Form f = null;
-		if (USE_LINEUP_UNIT) {
+		// the unit chosen in the editor comes first
+		Form f = story.getIcon();
+		if (f == null && USE_LINEUP_UNIT) {
 			try {
 				Form[][] fs = BasisSet.current().sele.lu.fs;
 				for (int i = 0; i < fs.length && f == null; i++)
@@ -483,6 +629,7 @@ class StoryPlayView extends JPanel {
 		infoRect = new Rectangle(INFO_X, INFO_Y >= 0 ? INFO_Y : rowBottom + INFO_GAP_Y, INFO_WIDTH, INFO_NAME_HEIGHT);
 		Dimension imd = scaled(StoryAssets.medal(MEDAL_INFO_NAME), MEDAL_INFO_WIDTH, 1);
 		medalInfoBtn = new Rectangle(infoRect.x + MEDAL_INFO_X, infoRect.y + infoRect.height + MEDAL_INFO_GAP_Y, imd.width, imd.height);
+		layoutEnemies(h);
 	}
 
 	static Rectangle place(Corner corner, int x, int y, Dimension d, int w, int h) {
@@ -505,10 +652,9 @@ class StoryPlayView extends JPanel {
 		return chapterIdx + 1 < unlockedChapters;
 	}
 
-	// ---- input ----
-
+	//input
 	private boolean isUi(int x, int y) {
-		if (chapterRect.contains(x, y) || leftArrow.contains(x, y) || rightArrow.contains(x, y) || attackBtn.contains(x, y) || lineupBtn.contains(x, y) || stageDataBtn.contains(x, y) || richBtn.contains(x, y) || sniperBtn.contains(x, y) || medalInfoBtn.contains(x, y))
+		if (chapterRect.contains(x, y) || leftArrow.contains(x, y) || rightArrow.contains(x, y) || attackBtn.contains(x, y) || lineupBtn.contains(x, y) || stageDataBtn.contains(x, y) || richBtn.contains(x, y) || sniperBtn.contains(x, y) || medalInfoBtn.contains(x, y) || enemyRect.contains(x, y))
 			return true;
 		for (Rectangle r : starRects)
 			if (r.contains(x, y))
@@ -580,7 +726,7 @@ class StoryPlayView extends JPanel {
 				}
 				return;
 			}
-		if (chapterRect.contains(x, y))
+		if (chapterRect.contains(x, y) || enemyRect.contains(x, y))
 			return;
 
 		StoryChapter c = chapter();
@@ -597,7 +743,7 @@ class StoryPlayView extends JPanel {
 		}
 	}
 
-	// ---- painting ----
+	//painting
 
 	@Override
 	protected void paintComponent(Graphics g0) {
@@ -631,6 +777,13 @@ class StoryPlayView extends JPanel {
 			mg.scale(MAP_ZOOM, MAP_ZOOM);
 			if (bg != null)
 				mg.drawImage(bg, 0, 0, null);
+
+			// decorations are below the stage markers
+			for (StoryDecoration d : c.decorations) {
+				EAnimU da = decorAnims.get(d);
+				if (da != null)
+					StoryDecor.draw(mg, d, da);
+			}
 
 			List<StoryStage> list = c.stages;
 			BufferedImage conn = StoryAssets.connector();
@@ -848,6 +1001,7 @@ class StoryPlayView extends JPanel {
 			drawComplete(g, host.stageCompletion(c, cur), infoRect, COMPLETE_INFO_WIDTH, COMPLETE_INFO_X, COMPLETE_INFO_Y);
 			drawMedals(g, c, cur);
 			drawButton(g, StoryAssets.medal(MEDAL_INFO_NAME), medalInfoBtn, "Info", false);
+			paintEnemies(g);
 		}
 
 		// buttons
