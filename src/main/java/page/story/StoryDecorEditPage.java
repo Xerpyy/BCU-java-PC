@@ -345,11 +345,13 @@ public class StoryDecorEditPage extends Page {
 		});
 		addu.setLnr(x -> {
 			if (chapter() != null && canSave)
-				changePanel(ufp = new UnitFindPage(getThis()));
+				// only vanilla and the units of this pack, no dependencies
+				changePanel(ufp = new UnitFindPage(getThis(), pac.getSID(), new ArrayList<>()));
 		});
 		adde.setLnr(x -> {
 			if (chapter() != null && canSave)
-				changePanel(efp = new EnemyFindPage(getThis()));
+				// only vanilla and the enemies of this pack, no dependencies
+				changePanel(efp = new EnemyFindPage(getThis(), pac.getSID()));
 		});
 		rem.setLnr(x -> {
 			StoryChapter c = chapter();

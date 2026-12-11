@@ -2,6 +2,8 @@ package page.story;
 
 import common.pack.story.StoryDecoration;
 import common.system.P;
+import common.system.fake.FakeGraphics;
+import common.system.fake.FakeTransform;
 import common.util.anim.EAnimU;
 import common.util.unit.Enemy;
 import common.util.unit.Form;
@@ -15,7 +17,7 @@ import static page.story.StorySettings.*;
 
 
 //Drawing of decorations, shared by the editor map and the player map.
-//todo, fix decorations not rendering with jogl
+//The player map draws them with drawGL when JOGL is on
 final class StoryDecor {
 
 	private StoryDecor() {
@@ -69,6 +71,20 @@ final class StoryDecor {
 			e.printStackTrace();
 		} finally {
 			dg.dispose();
+		}
+	}
+	//draws the animation like draw does, to a FakeGraphics (the OpenGL one when JOGL is on)
+	static void drawGL(FakeGraphics g, StoryDecoration d, EAnimU ua) {
+		FakeTransform at = g.getTransform();
+		try {
+			g.translate(d.x, d.y);
+			if (d.flip)
+				g.scale(-1, 1);
+			ua.draw(g, new P(0, 0), DECOR_BASE_SCALE * d.scale / 100f);
+		} catch (Exception e) {
+			e.printStackTrace();
+		} finally {
+			g.setTransform(at);
 		}
 	}
 	static final class Anims {

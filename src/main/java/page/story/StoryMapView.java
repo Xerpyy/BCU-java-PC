@@ -12,6 +12,7 @@ import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -296,25 +297,6 @@ class StoryMapView extends JPanel {
 		if (chapter == null)
 			return;
 
-		// decorations first, so the stage markers are on top of them. The editor shows the first frame
-		for (StoryDecoration d : chapter.decorations) {
-			EAnimU ua = anims.get(d);
-			if (ua != null)
-				StoryDecor.draw(g, d, ua);
-			else {
-				Rectangle hb = StoryDecor.hitBox(d);
-				g.setColor(Color.LIGHT_GRAY);
-				g.drawRect(hb.x, hb.y, hb.width, hb.height);
-				g.drawString("?", d.x - 3, d.y - hb.height / 2);
-			}
-		}
-		if (decorMode && selectedDecor != null && chapter.decorations.contains(selectedDecor)) {
-			Rectangle hb = StoryDecor.hitBox(selectedDecor);
-			g.setColor(SELECT_COLOR);
-			g.setStroke(new BasicStroke(3f));
-			g.drawRect(hb.x, hb.y, hb.width, hb.height);
-		}
-
 		List<StoryStage> list = chapter.stages;
 		BufferedImage conn = StoryAssets.connector();
 		BufferedImage mark = StoryAssets.marker();
@@ -334,6 +316,25 @@ class StoryMapView extends JPanel {
 			}
 		}
 
+		// decorations are above the connectors and stage markers, below the names. The editor shows the first frame
+		for (StoryDecoration d : chapter.decorations) {
+			EAnimU ua = anims.get(d);
+			if (ua != null)
+				StoryDecor.draw(g, d, ua);
+			else {
+				Rectangle hb = StoryDecor.hitBox(d);
+				g.setColor(Color.LIGHT_GRAY);
+				g.drawRect(hb.x, hb.y, hb.width, hb.height);
+				g.drawString("?", d.x - 3, d.y - hb.height / 2);
+			}
+		}
+		if (decorMode && selectedDecor != null && chapter.decorations.contains(selectedDecor)) {
+			Rectangle hb = StoryDecor.hitBox(selectedDecor);
+			g.setColor(SELECT_COLOR);
+			g.setStroke(new BasicStroke(3f));
+			g.drawRect(hb.x, hb.y, hb.width, hb.height);
+		}
+
 		for (StoryStage s : list)
 			StoryAssets.drawText(g, StoryUtil.stageName(pac, s), s.x, s.y - r - NAME_OFFSET, NAME_SIZE, s == selected ? SELECT_COLOR : Color.WHITE);
 
@@ -344,28 +345,42 @@ class StoryMapView extends JPanel {
 		}
 	}
 
-	//draws connector dots
-	static void drawConnector(Graphics2D g, StoryStage a, StoryStage b, BufferedImage conn, int r) {
+	//@return the size of one connector dot when drawn
+	static int connectorDot(BufferedImage conn) {
+		return conn != null ? drawnSide(conn, CONNECTOR_SIZE) : Math.max(CONNECTOR_SIZE, 1);
+	}
+
+	//@return the centers of the connector dots between two stages, each as {x, y}
+	static List<int[]> connectorDots(StoryStage a, StoryStage b, BufferedImage conn, int r) {
+		List<int[]> dots = new ArrayList<>();
 		double dx = b.x - a.x, dy = b.y - a.y;
 		double dist = Math.hypot(dx, dy);
-		int dot = conn != null ? drawnSide(conn, CONNECTOR_SIZE) : Math.max(CONNECTOR_SIZE, 1);
+		int dot = connectorDot(conn);
 		double spacing = Math.max(1, CONNECTOR_SPACING);
 		// distance from a stage center to the center of the nearest dot
 		double gap = r + CONNECTOR_GAP + dot / 2.0;
 		double usable = dist - 2 * gap;
 		if (usable < 0)
-			return;
+			return dots;
 		int n = (int) Math.floor(usable / spacing) + 1;
 		double start = gap + (usable - (n - 1) * spacing) / 2;
 		double ux = dx / dist, uy = dy / dist;
 		for (int i = 0; i < n; i++) {
 			double t = start + i * spacing;
-			int cx = (int) Math.round(a.x + ux * t), cy = (int) Math.round(a.y + uy * t);
+			dots.add(new int[] { (int) Math.round(a.x + ux * t), (int) Math.round(a.y + uy * t) });
+		}
+		return dots;
+	}
+
+	//draws connector dots
+	static void drawConnector(Graphics2D g, StoryStage a, StoryStage b, BufferedImage conn, int r) {
+		int dot = connectorDot(conn);
+		for (int[] p : connectorDots(a, b, conn, r)) {
 			if (conn != null)
-				drawCentered(g, conn, cx, cy, CONNECTOR_SIZE);
+				drawCentered(g, conn, p[0], p[1], CONNECTOR_SIZE);
 			else {
 				g.setColor(Color.WHITE);
-				g.fillOval(cx - dot / 2, cy - dot / 2, dot, dot);
+				g.fillOval(p[0] - dot / 2, p[1] - dot / 2, dot, dot);
 			}
 		}
 	}

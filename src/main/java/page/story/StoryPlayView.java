@@ -10,17 +10,21 @@ import common.pack.story.StoryProgress;
 import common.pack.story.StoryStage;
 import common.system.P;
 import common.system.VImg;
+import common.system.fake.FakeGraphics;
 import common.system.fake.FakeImage;
+import common.system.fake.FakeTransform;
 import common.util.anim.AnimU;
 import common.util.anim.EAnimU;
 import common.util.unit.AbEnemy;
 import common.util.unit.Form;
+import main.MainBCU;
 import utilpc.awt.FG2D;
 
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
@@ -119,6 +123,9 @@ class StoryPlayView extends JPanel {
 	private boolean pressOnEnemy;
 	private Rectangle[] starRects = new Rectangle[0];
 	private Rectangle[] stageRects = new Rectangle[0];
+	//the map layer when JOGL is on, null if the map is drawn by Swing
+	private StoryGLMap glMap;
+	private UiLayer uiLayer;
 	private boolean pressed, pressOnUi, dragged;
 	private int pressX, pressY;
 	private double pressCamX, pressCamY;
@@ -184,6 +191,116 @@ class StoryPlayView extends JPanel {
 			if (enemyRect.contains(e.getPoint()))
 				setEnemyScroll(enemyScroll + (int) Math.round(e.getPreciseWheelRotation() * ENEMY_SCROLL_STEP));
 		});
+		if (MainBCU.USE_JOGL)
+			initGL();
+	}
+
+	//JOGL stuff
+	private void initGL() {
+		try {
+			StoryGLMap m = new StoryGLMap(this::paintMapGL);
+			uiLayer = new UiLayer();
+			for (JComponent layer : new JComponent[] { uiLayer, m }) {
+				MouseAdapter fw = new MouseAdapter() {
+					@Override
+					public void mousePressed(MouseEvent e) {
+						forward(layer, e);
+					}
+
+					@Override
+					public void mouseDragged(MouseEvent e) {
+						forward(layer, e);
+					}
+
+					@Override
+					public void mouseReleased(MouseEvent e) {
+						forward(layer, e);
+					}
+
+					@Override
+					public void mouseWheelMoved(MouseWheelEvent e) {
+						forward(layer, e);
+					}
+				};
+				layer.addMouseListener(fw);
+				layer.addMouseMotionListener(fw);
+				layer.addMouseWheelListener(fw);
+			}
+			setLayout(null);
+			// the first one added is on top
+			add(uiLayer);
+			add(m);
+			glMap = m;
+		} catch (Throwable t) {
+			t.printStackTrace();
+			glMap = null;
+			uiLayer = null;
+			removeAll();
+			setLayout(new FlowLayout());
+		}
+	}
+
+	private void forward(Component from, MouseEvent e) {
+		dispatchEvent(SwingUtilities.convertMouseEvent(from, e, this));
+	}
+
+	//the layers fill this view
+	@Override
+	public void doLayout() {
+		if (glMap == null) {
+			super.doLayout();
+			return;
+		}
+		glMap.setBounds(0, 0, getWidth(), getHeight());
+		uiLayer.setBounds(0, 0, getWidth(), getHeight());
+	}
+
+	//the layers overlap
+	@Override
+	public boolean isOptimizedDrawingEnabled() {
+		return glMap == null;
+	}
+
+	//the ui of the GL mode, painted over the map layer
+	private final class UiLayer extends JComponent {
+
+		private static final long serialVersionUID = 1L;
+
+		UiLayer() {
+			setOpaque(false);
+			setFocusable(false);
+		}
+
+		@Override
+		protected void paintComponent(Graphics g0) {
+			Graphics2D g = (Graphics2D) g0.create();
+			try {
+				g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+				g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+				g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+				int w = getWidth(), h = getHeight();
+				prepareView(w, h);
+				if (bg == null && chapter() != null) {
+					g.setColor(Color.LIGHT_GRAY);
+					g.drawString("No background image", 20, h / 2);
+				}
+				paintUi(g, w, h);
+			} finally {
+				g.dispose();
+			}
+		}
+	}
+
+	//the layout of the ui and the camera, only depends on the size and the state, so it can be done again any time
+	private void prepareView(int w, int h) {
+		layoutUi(w, h);
+		StoryChapter c = chapter();
+		if (c != null) {
+			if (following)
+				updateCamera(c, w, h);
+			else
+				clampCamera(w, h);
+		}
 	}
 
 	//incoming enemies
@@ -748,6 +865,9 @@ class StoryPlayView extends JPanel {
 	@Override
 	protected void paintComponent(Graphics g0) {
 		super.paintComponent(g0);
+		// JOGL: the map and the ui are in the layers on top of this view
+		if (glMap != null)
+			return;
 		Graphics2D g = (Graphics2D) g0.create();
 		try {
 			g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -759,6 +879,114 @@ class StoryPlayView extends JPanel {
 			paintUi(g, w, h);
 		} finally {
 			g.dispose();
+		}
+	}
+
+	//The same as paintMap, but to the OpenGL graphics
+	void paintMapGL(FakeGraphics g, StoryGLImages images, int w, int h) {
+		prepareView(w, h);
+		Color back = getBackground();
+		g.setColor(back.getRed(), back.getGreen(), back.getBlue());
+		g.fillRect(0, 0, w, h);
+		StoryChapter c = chapter();
+		if (c == null)
+			return;
+		FakeTransform base = g.getTransform();
+		try {
+			g.translate(-Math.round(camX), -Math.round(camY));
+			g.scale((float) MAP_ZOOM, (float) MAP_ZOOM);
+			StoryGLImages.Img bgi = images.get(bg);
+			if (bgi != null)
+				bgi.draw(g, 0, 0, bgi.w, bgi.h);
+
+			List<StoryStage> list = c.stages;
+			StoryGLImages.Img conn = images.get(StoryAssets.connector());
+			StoryGLImages.Img mark = images.get(StoryAssets.marker());
+			BufferedImage connImg = StoryAssets.connector();
+			int r = StoryMapView.radius();
+			for (int i = 0; i + 1 < list.size(); i++) {
+				setLocked(g, !unlocked[i + 1]);
+				int dot = StoryMapView.connectorDot(connImg);
+				for (int[] p : StoryMapView.connectorDots(list.get(i), list.get(i + 1), connImg, r)) {
+					if (conn != null)
+						conn.drawCentered(g, p[0], p[1], CONNECTOR_SIZE);
+					else {
+						g.setColor(255, 255, 255);
+						g.fillOval(p[0] - dot / 2, p[1] - dot / 2, dot, dot);
+					}
+				}
+			}
+			for (int i = 0; i < list.size(); i++) {
+				setLocked(g, !unlocked[i]);
+				StoryStage s = list.get(i);
+				if (mark != null)
+					mark.drawCentered(g, s.x, s.y, MARKER_SIZE);
+				else {
+					g.setColor(255, 0, 0);
+					g.fillOval(s.x - r, s.y - r, r * 2, r * 2);
+					g.setColor(255, 255, 255);
+					g.drawOval(s.x - r, s.y - r, r * 2, r * 2);
+				}
+			}
+			g.setComposite(FakeGraphics.DEF, 0, 0);
+
+			// decorations are above the connectors and stage markers, below the player figure
+			for (StoryDecoration d : c.decorations) {
+				EAnimU da = decorAnims.get(d);
+				if (da != null)
+					StoryDecor.drawGL(g, d, da);
+			}
+			g.setComposite(FakeGraphics.DEF, 0, 0);
+
+			double[] cp = catPos(c);
+			if (cp != null) {
+				int cx = (int) Math.round(cp[0]), cy = (int) Math.round(cp[1]);
+				if (!drawUnitGL(g, cx, cy)) {
+					cy += CAT_OFFSET_Y;
+					StoryGLImages.Img cat = images.get(StoryAssets.cat());
+					if (cat != null)
+						cat.drawCentered(g, cx, cy, CAT_SIZE);
+					else {
+						int cr = Math.max(8, CAT_SIZE / 2);
+						g.setColor(255, 255, 255);
+						g.fillOval(cx - cr, cy - cr, cr * 2, cr * 2);
+						g.setColor(0, 0, 0);
+						g.drawOval(cx - cr, cy - cr, cr * 2, cr * 2);
+					}
+				}
+			}
+		} finally {
+			g.setTransform(base);
+			g.setComposite(FakeGraphics.DEF, 0, 0);
+		}
+	}
+
+	//a locked stage and what leads to it is drawn faded
+	private static void setLocked(FakeGraphics g, boolean locked) {
+		if (locked)
+			g.setComposite(FakeGraphics.TRANS, (int) (LOCKED_ALPHA * 256), 0);
+		else
+			g.setComposite(FakeGraphics.DEF, 0, 0);
+	}
+
+	private boolean drawUnitGL(FakeGraphics g, int cx, int cy) {
+		EAnimU ua = unitAnim(catT != catTarget);
+		if (ua == null)
+			return false;
+		FakeTransform at = g.getTransform();
+		try {
+			g.translate(cx, cy + UNIT_OFFSET_Y);
+			if (faceRight == UNIT_FACES_LEFT)
+				g.scale(-1, 1);
+			ua.draw(g, new P(0, 0), UNIT_SCALE);
+			return true;
+		} catch (Exception e) {
+			e.printStackTrace();
+			unitForm = null;
+			unitAnim = null;
+			return false;
+		} finally {
+			g.setTransform(at);
 		}
 	}
 
@@ -778,13 +1006,6 @@ class StoryPlayView extends JPanel {
 			if (bg != null)
 				mg.drawImage(bg, 0, 0, null);
 
-			// decorations are below the stage markers
-			for (StoryDecoration d : c.decorations) {
-				EAnimU da = decorAnims.get(d);
-				if (da != null)
-					StoryDecor.draw(mg, d, da);
-			}
-
 			List<StoryStage> list = c.stages;
 			BufferedImage conn = StoryAssets.connector();
 			int r = StoryMapView.radius();
@@ -797,6 +1018,13 @@ class StoryPlayView extends JPanel {
 				StoryMapView.drawMarker(mg, list.get(i));
 			}
 			mg.setComposite(AlphaComposite.SrcOver);
+
+			// decorations are above the connectors and stage markers, below the player figure
+			for (StoryDecoration d : c.decorations) {
+				EAnimU da = decorAnims.get(d);
+				if (da != null)
+					StoryDecor.draw(mg, d, da);
+			}
 
 			double[] cp = catPos(c);
 			if (cp != null) {
